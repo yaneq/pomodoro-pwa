@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pomodoro</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="Five rings, 25 minutes. A calm Pomodoro timer.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Pomodoro">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: #000; overflow: hidden; overscroll-behavior: none;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+    touch-action: none; font-family: -apple-system, system-ui, sans-serif;
+  }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; background: #000; }
+  #probe { position: fixed; left: 0; top: 0; width: 0; height: 0; visibility: hidden;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  #mute {
+    position: fixed; right: calc(env(safe-area-inset-right) + 6px); top: calc(env(safe-area-inset-top) + 6px);
+    width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: #fff;
+    opacity: .3; transition: opacity .6s; cursor: pointer; display: grid; place-items: center;
+  }
+  body.busy #mute { opacity: .12; }
+  #mute svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  #mute .wave { transition: opacity .2s; }
+  #mute.off .wave { opacity: 0; }
+  #mute .slash { opacity: 0; }
+  #mute.off .slash { opacity: 1; }
+  #confirm {
+    position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+    background: rgba(0,0,0,.72); z-index: 5;
+  }
+  #confirm.show { display: flex; }
+  #confirm .box {
+    background: #14181d; border: 1px solid #2a313a; border-radius: 18px; padding: 22px 22px 16px;
+    width: min(78vw, 300px); color: #e8ecf0; text-align: center;
+  }
+  #confirm p { margin: 0 0 18px; font-size: 17px; }
+  #confirm .row { display: flex; gap: 10px; }
+  #confirm button {
+    flex: 1; padding: 13px 0; font-size: 16px; border-radius: 12px; border: 0; cursor: pointer;
+    background: #2a313a; color: #e8ecf0;
+  }
+  #confirm button.stop { background: #3a2327; color: #ffb4b0; }
+  #gear {
+    position: fixed; left: calc(env(safe-area-inset-left) + 6px); top: calc(env(safe-area-inset-top) + 6px);
+    width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: #fff;
+    opacity: .3; cursor: pointer; display: grid; place-items: center; transition: opacity .6s;
+  }
+  body.busy #gear { opacity: 0; pointer-events: none; }
+  #gear svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  #settings {
+    position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+    background: rgba(0,0,0,.78); z-index: 6;
+  }
+  #settings.show { display: flex; }
+  #settings .box {
+    background: #14181d; border: 1px solid #2a313a; border-radius: 18px; padding: 20px;
+    width: min(88vw, 360px); color: #e8ecf0; -webkit-user-select: text; user-select: text;
+  }
+  #settings h2 { margin: 0 0 4px; font-size: 17px; font-weight: 600; }
+  #settings p { margin: 0 0 14px; font-size: 13px; line-height: 1.4; color: #8b95a1; }
+  #settings input {
+    width: 100%; padding: 12px; font-size: 16px; border-radius: 10px; border: 1px solid #2a313a;
+    background: #0b0e11; color: #e8ecf0; outline: none; margin-bottom: 8px;
+  }
+  #settings input:focus { border-color: #42cb6f; }
+  #settings .row { display: flex; gap: 10px; margin-top: 6px; }
+  #settings button {
+    flex: 1; padding: 12px 0; font-size: 15px; border-radius: 12px; border: 0; cursor: pointer;
+    background: #2a313a; color: #e8ecf0;
+  }
+  #settings button.primary { background: #1f3a2a; color: #9be8b4; }
+  #wh-status { min-height: 18px; margin: 6px 0 0; font-size: 13px; color: #8b95a1; }
+  #distract {
+    position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 14px); transform: translateX(-50%);
+    padding: 9px 16px; border-radius: 999px; border: 0; font-size: 13px; letter-spacing: .01em;
+    color: rgba(255,255,255,.22); background: transparent; cursor: pointer;
+    display: none; transition: opacity .5s, color .5s, background .5s; pointer-events: none; z-index: 3;
+  }
+  body[data-mode="work"] #distract { display: block; }
+  #distract.reveal { color: #e8ecf0; background: rgba(10,12,15,.82); }
+  #distract.armed { pointer-events: auto; }
+  #end {
+    position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center;
+    gap: 12px; pointer-events: none; z-index: 4; color: #e8ecf0; text-align: center;
+  }
+  body[data-mode="end"] #end { display: flex; }
+  #end p { margin: 0 0 14px; font-size: 18px; color: #cfd6de; text-shadow: 0 1px 12px #000; }
+  #end button { opacity: 0; transition: opacity .6s;
+    pointer-events: none; width: min(64vw, 240px); padding: 15px 0; border-radius: 16px; border: 0;
+    font-size: 17px; cursor: pointer; background: rgba(20,24,29,.86); color: #aab4bf;
+  }
+  #end.ready button { opacity: 1; pointer-events: auto; }
+  #end button.primary { background: #42cb6f; color: #07210f; font-weight: 600; }
+  #logged {
+    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    pointer-events: none; opacity: 0; transition: opacity .35s; z-index: 7;
+  }
+  #logged.show { opacity: 1; }
+  #logged span {
+    background: rgba(10,12,15,.88); color: #9be8b4; padding: 12px 22px; border-radius: 999px; font-size: 16px;
+  }
+  #settings label { display: flex; align-items: center; gap: 10px; font-size: 14px; color: #cfd6de; margin: 6px 0 4px; }
+  #settings input[type=checkbox] { width: 18px; height: 18px; margin: 0; padding: 0; accent-color: #42cb6f; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="probe"></div>
+<button id="mute" aria-label="Sound on/off" title="Sound">
+  <svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="wave" d="M15.5 9a4.2 4.2 0 0 1 0 6"/><path class="wave" d="M18 6.5a8 8 0 0 1 0 11"/><path class="slash" d="M15.5 9.5l5 5M20.5 9.5l-5 5"/></svg>
+</button>
+<button id="gear" aria-label="Settings" title="Settings">
+  <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+</button>
+<div id="settings" role="dialog" aria-label="Settings">
+  <div class="box">
+    <h2>Webhook</h2>
+    <p>After a pomodoro, you choose “Count it” or “Skip”. Only “Count it” sends a small JSON message to this URL (focused: true). Stored only on this device.</p>
+    <input id="wh-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://example.com/hook">
+    <label><input id="wh-distract" type="checkbox"> Also report “I got distracted”</label>
+    <div class="row"><button id="wh-test">Test webhook</button><button id="wh-save" class="primary">Save</button></div>
+    <div id="wh-status" role="status"></div>
+    <div class="row"><button id="wh-close">Close</button></div>
+  </div>
+</div>
+<button id="distract" aria-label="I got distracted">I got distracted</button>
+<div id="end" role="dialog" aria-label="Count this pomodoro?">
+  <p>Stayed focused the whole time?</p>
+  <button id="count" class="primary">Count it</button>
+  <button id="skip">Skip</button>
+</div>
+<div id="logged" aria-live="polite"><span>Logged ✓</span></div>
+<div id="confirm" role="alertdialog" aria-label="Stop timer?">
+  <div class="box"><p>Stop the timer?</p>
+    <div class="row"><button id="keep">Keep going</button><button id="stop" class="stop">Stop</button></div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
