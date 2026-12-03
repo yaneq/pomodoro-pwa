@@ -9,7 +9,7 @@
 // ---------------------------------------------------------------------------
 const params = new URLSearchParams(location.search);
 const DEMO = params.get('demo') === '1';
-const SLATE_BG = params.get('bg') === 'slate';
+const BLACK_BG = params.get('bg') === 'black';
 
 const kIntervalCount = 5;
 const kMinutesPerInterval = 5;
@@ -39,7 +39,7 @@ const kWarpRiseMs = kWarpPulseMs * kWarpRiseFrac;
 // ---------------------------------------------------------------------------
 // Colors (firmware: COL_BG / COL_UNLIT / COL_HINT)
 // ---------------------------------------------------------------------------
-const COL_BG = SLATE_BG ? [0x2A, 0x31, 0x3A] : [0, 0, 0];
+const COL_BG = BLACK_BG ? [0, 0, 0] : [0x2A, 0x31, 0x3A];
 const COL_UNLIT = [0x3A, 0x42, 0x4C];
 const COL_HINT = [0x42, 0xCB, 0x6F];
 
@@ -249,7 +249,10 @@ function warpColors(elapsedMs) {
 // Geometry: 10-unit grid of concentric stadiums (see firmware layoutDisplay)
 // ---------------------------------------------------------------------------
 const canvas = document.getElementById('c');
-const ctx = canvas.getContext('2d', { alpha: false });
+// alpha:false + sRGB so unlit #3A424C cannot be composited over a white page
+// (that lift is about #B0B3B7, close to the ~#B8BCC0 seen on the iPad photo).
+const ctx = canvas.getContext('2d', { alpha: false, colorSpace: 'srgb' })
+          || canvas.getContext('2d', { alpha: false });
 const probe = document.getElementById('probe');
 let W = 0, H = 0, dpr = 1, geom = null;
 
@@ -260,49 +263,70 @@ function layout() {
   const cs = getComputedStyle(probe);
   const insetTop = parseFloat(cs.paddingTop) || 0;
   const insetBottom = parseFloat(cs.paddingBottom) || 0;
-  const top = insetTop, avail = Math.max(50, H - insetTop - insetBottom);
-  // Firmware: unit 17 px, 1 px margin each side (= 1/17 unit), gap 3, stroke 14.
-  const u = Math.min(W, avail) / (10 + 2 / 17);
+  const insetLeft = parseFloat(cs.paddingLeft) || 0;
+  const insetRight = parseFloat(cs.paddingRight) || 0;
+  // Keep a horizontal band at the bottom for "I got distracted" so it never
+  // has to be rotated onto a short edge in landscape.
+  const chromeBottom = 56;
+  const top = insetTop;
+  const availH = Math.max(50, H - insetTop - Math.max(insetBottom, chromeBottom));
+  const availW = Math.max(50, W - insetLeft - insetRight);
+  // Fit a 172x320 firmware tile in the available area so landscape stays a
+  // tall stadium, not a circle squeezed into the short side.
+  const u = Math.min(availW / (172 / 17), availH / (320 / 17));
   const margin = u / 17;
   const gap = 3 * u / 17;
   const stroke = u - gap;
-  const outerH = avail - 2 * margin;
-  const cx = W / 2, cy = top + avail / 2;
+  const tileW = (172 / 17) * u;
+  const tileH = (320 / 17) * u;
+  const cx = insetLeft + availW / 2, cy = top + availH / 2;
   const rings = [];
   for (let i = 0; i < kIntervalCount; i++) {
     const r = u * (i + 1);
     const w = r * 2;
-    const h = outerH - 2 * u * ((kIntervalCount - 1) - i);
+    const h = tileH - 2 * u * ((kIntervalCount - 1) - i);
     rings.push({ x: cx - w / 2, y: cy - h / 2, w, h, r, stroke });
   }
   const hintR = 20 * u / 17;
-  geom = { u, rings, hintR, hintCx: 0, hintCy: top + avail - hintR - 20 * u / 17 };
-}
-
-function stadium(p, x, y, w, h, r) {
-  p.moveTo(x, y + r);
-  p.arc(x + r, y + r, r, Math.PI, 0);               // top cap, left to right
-  p.lineTo(x + w, y + h - r);
-  p.arc(x + r, y + h - r, r, 0, Math.PI);           // bottom cap, right to left
-  p.closePath();
+  geom = { u, rings, hintR, hintCx: cx - tileW / 2, hintCy: cy + tileH / 2 - hintR - 20 * u / 17 };
 }
 
 const css = (c, a) => (a === undefined ? `rgb(${c[0]},${c[1]},${c[2]})` : `rgba(${c[0]},${c[1]},${c[2]},${a})`);
+document.documentElement.style.background = css(COL_BG);
+document.body.style.background = css(COL_BG);
+{
+  const theme = document.querySelector('meta[name="theme-color"]');
+  if (theme) theme.setAttribute('content', css(COL_BG));
+}
+
+function stadiumPath(x, y, w, h, r) {
+  const p = new Path2D();
+  if (typeof p.roundRect === 'function') p.roundRect(x, y, w, h, r);
+  else {
+    p.moveTo(x, y + r);
+    p.arc(x + r, y + r, r, Math.PI, 0);
+    p.lineTo(x + w, y + h - r);
+    p.arc(x + r, y + h - r, r, 0, Math.PI);
+    p.closePath();
+  }
+  return p;
+}
 
 function drawRings(colors, hintAlpha) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = css(COL_BG);
   ctx.fillRect(0, 0, W, H);
-  for (let i = 0; i < kIntervalCount; i++) {
+  // Outside-in: fill the stadium, then punch its hole with the background.
+  // Avoids Path2D evenodd, which some WebKit/iOS builds have been seen to ignore.
+  for (let i = kIntervalCount - 1; i >= 0; i--) {
     const g = geom.rings[i];
-    const p = new Path2D();
-    stadium(p, g.x, g.y, g.w, g.h, g.r);
+    ctx.fillStyle = css(colors[i]);
+    ctx.fill(stadiumPath(g.x, g.y, g.w, g.h, g.r));
     if (i > 0) {
       const s = g.stroke;
-      stadium(p, g.x + s, g.y + s, g.w - 2 * s, g.h - 2 * s, g.r - s);
+      ctx.fillStyle = css(COL_BG);
+      ctx.fill(stadiumPath(g.x + s, g.y + s, g.w - 2 * s, g.h - 2 * s, g.r - s));
     }
-    ctx.fillStyle = css(colors[i]);
-    ctx.fill(p, 'evenodd');
   }
   if (hintAlpha > 0) {
     ctx.fillStyle = css(COL_HINT, hintAlpha);

@@ -21,7 +21,7 @@ Static site, no backend, no build step. Installable on a phone (Add to Home Scre
 - Screen Wake Lock while running. Vibration at start, minute 20 and disco start. WebAudio tones
   (chirp, double beep, small melody) with a speaker toggle (top right).
 - `?demo=1`: a whole cycle in 60 s (2.4 s per "minute"), WARP disco after that.
-  `?bg=slate` uses the LCD's slate background instead of black.
+  The background is the LCD slate `#2A313A` (unlit rings `#3A424C`). `?bg=black` uses a black background instead.
 
 ## Webhook (optional)
 

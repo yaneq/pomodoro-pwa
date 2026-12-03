@@ -1,5 +1,5 @@
 // Offline-capable service worker. Bump VERSION when any file changes.
-const VERSION = 'pomodoro-v2';
+const VERSION = 'pomodoro-v3';
 const FILES = [
   './', 'index.html', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
